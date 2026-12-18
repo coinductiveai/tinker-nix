@@ -1,18 +1,29 @@
 name: Update
 
+# Our GitHub enterprise doesn't let Actions open pull requests. So this pushes
+# the update to a branch, tests that branch on every platform, and only moves
+# main forward if all of them pass.
+
 on:
   schedule:
     - cron: "0 3 * * 1" # Mondays, 03:00 UTC
   workflow_dispatch:
 
 permissions:
-  actions: write
   contents: write
-  pull-requests: write
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+env:
+  BRANCH: bot/update
 
 jobs:
   update:
     runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.commit.outputs.changed }}
     steps:
       - uses: actions/checkout@v7
       - uses: cachix/install-nix-action@v32
@@ -23,23 +34,47 @@ jobs:
       - name: Update tinker
         run: nix run --inputs-from . nixpkgs#nix-update -- --flake tinker
 
-      - name: Build and test
-        run: nix flake check -L
+      - name: Push to update branch
+        id: commit
+        run: |
+          if git diff --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore: update tinker and nixpkgs"
+          git push --force origin "HEAD:refs/heads/$BRANCH"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
 
-      - name: Open pull request
-        id: pr
-        uses: peter-evans/create-pull-request@v8
+  check:
+    needs: update
+    if: needs.update.outputs.changed == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - ubuntu-latest # x86_64-linux
+          - ubuntu-24.04-arm # aarch64-linux
+          - macos-latest # aarch64-darwin
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
         with:
-          branch: bot/update
-          commit-message: "chore: update tinker and nixpkgs"
-          title: "chore: update tinker and nixpkgs"
-          body: Weekly automatic update. CI runs on all platforms before merge.
-          delete-branch: true
+          ref: ${{ env.BRANCH }}
+      - uses: cachix/install-nix-action@v32
+      - run: nix flake check -L
 
-      # Pull requests opened with the default token don't start CI on their own,
-      # so start it by hand. A manual start is the one kind that is allowed.
-      - name: Run CI on the pull request
-        if: steps.pr.outputs.pull-request-operation == 'created' || steps.pr.outputs.pull-request-operation == 'updated'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run ci.yml --ref bot/update
+  merge:
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # Fast-forward only: if someone pushed to main in the meantime, this
+      # fails and next week's run starts again from the new main.
+      - run: |
+          git fetch origin "$BRANCH"
+          git push origin "origin/$BRANCH:refs/heads/main"
+          git push origin --delete "$BRANCH"
