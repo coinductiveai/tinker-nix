@@ -1,0 +1,90 @@
+name: Update
+
+# Our GitHub setup doesn't let Actions open pull requests, and main only takes
+# changes through a pull request. So this pushes the update to a branch, tests
+# it on every platform, and if it all passes, opens an issue with a link to make
+# the pull request in one click.
+
+on:
+  schedule:
+    - cron: "0 3 * * 1" # Mondays, 03:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+env:
+  BRANCH: bot/update
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.commit.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+
+      - name: Update nixpkgs
+        run: nix flake update
+
+      - name: Update tinker
+        run: nix run --inputs-from . nixpkgs#nix-update -- --flake tinker
+
+      - name: Push to update branch
+        id: commit
+        run: |
+          if git diff --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore: update tinker and nixpkgs"
+          git push --force origin "HEAD:refs/heads/$BRANCH"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: update
+    if: needs.update.outputs.changed == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - ubuntu-latest # x86_64-linux
+          - ubuntu-24.04-arm # aarch64-linux
+          - macos-latest # aarch64-darwin
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.BRANCH }}
+      - uses: cachix/install-nix-action@v32
+      - run: nix flake check -L
+
+  notify:
+    needs: check
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: "Update ready: tinker and nixpkgs"
+    steps:
+      - name: Open or update the issue
+        run: |
+          number=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number')
+          if [ -z "$number" ]; then
+            url=$(gh issue create --title "$TITLE" --body "A tested update is ready. The newest comment has the pull request link.")
+            number=${url##*/}
+          fi
+          link="$GITHUB_SERVER_URL/$GH_REPO/compare/main...$BRANCH?expand=1&title=chore%3A+update+tinker+and+nixpkgs&body=Closes+%23$number"
+          body="A tested update is on \`$BRANCH\`. It passed on x86_64 Linux, ARM Linux and macOS.
+
+          [Open the pull request]($link) and squash-merge it. This issue closes when it merges."
+          gh issue comment "$number" --body "$body"
+          echo "$body" >> "$GITHUB_STEP_SUMMARY"
