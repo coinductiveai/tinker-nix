@@ -1,12 +1,15 @@
 {
   lib,
-  buildPythonApplication,
+  buildPythonPackage,
   fetchPypi,
   rustPlatform,
+  nix-update-script,
+  aiohttp,
   anyio,
   click,
   distro,
   httpx,
+  httpx-aiohttp,
   numpy,
   orjson,
   protobuf,
@@ -15,12 +18,13 @@
   rich,
   sniffio,
   tiktoken,
+  torch,
   transformers,
   typing-extensions,
   zstandard,
 }:
 
-buildPythonApplication (finalAttrs: {
+buildPythonPackage (finalAttrs: {
   pname = "tinker";
   version = "0.43.0";
   pyproject = true;
@@ -65,15 +69,31 @@ buildPythonApplication (finalAttrs: {
   ]
   ++ httpx.optional-dependencies.http2;
 
+  optional-dependencies = {
+    aiohttp = [
+      aiohttp
+      httpx-aiohttp
+    ];
+    torch = [ torch ];
+  };
+
   pythonImportsCheck = [
     "tinker"
     "tinker._native"
   ];
 
+  passthru.updateScript = nix-update-script { };
+
   meta = {
     description = "Official Thinking Machines Tinker CLI and Python SDK";
     homepage = "https://thinkingmachines.ai/tinker";
+    changelog = "https://tinker-docs.thinkingmachines.ai/changelog/sdk/";
     license = lib.licenses.asl20;
     mainProgram = "tinker";
+    platforms = [
+      "x86_64-linux"
+      "aarch64-linux"
+      "aarch64-darwin"
+    ];
   };
 })

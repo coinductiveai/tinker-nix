@@ -1,37 +1,43 @@
 {
-  description = "Thinking Machines Tinker CLI for Nix";
+  description = "Thinking Machines Tinker CLI and Python SDK for Nix";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 
   outputs =
-    { nixpkgs, ... }:
+    { self, nixpkgs }:
     let
-      forSystems = nixpkgs.lib.genAttrs [
+      systems = [
         "x86_64-linux"
         "aarch64-linux"
         "aarch64-darwin"
       ];
 
-      packages = forSystems (
-        system:
-        let
-          pkgs = nixpkgs.legacyPackages.${system};
-          tinker = pkgs.python3Packages.callPackage ./package.nix { };
-        in
-        {
-          inherit tinker;
-          default = tinker;
-        }
-      );
+      eachSystem = f: nixpkgs.lib.genAttrs systems (system: f (pkgsFor system));
+
+      pkgsFor = system: nixpkgs.legacyPackages.${system}.extend self.overlays.default;
     in
     {
-      inherit packages;
+      # Adds `tinker` to every Python package set, so
+      # `python3.withPackages (ps: [ ps.tinker ])` works.
+      overlays.default = _final: prev: {
+        pythonPackagesExtensions = prev.pythonPackagesExtensions ++ [
+          (pyFinal: _pyPrev: {
+            tinker = pyFinal.callPackage ./package.nix { };
+          })
+        ];
+      };
 
-      checks = forSystems (
-        system:
+      packages = eachSystem (pkgs: {
+        tinker = pkgs.python3Packages.toPythonApplication pkgs.python3Packages.tinker;
+        tinker-sdk = pkgs.python3Packages.tinker;
+        default = self.packages.${pkgs.stdenv.hostPlatform.system}.tinker;
+      });
+
+      checks = eachSystem (
+        pkgs:
         let
-          pkgs = nixpkgs.legacyPackages.${system};
-          inherit (packages.${system}) tinker;
+          inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) tinker;
+          python = pkgs.python3.withPackages (ps: [ ps.tinker ]);
         in
         {
           cli = pkgs.runCommand "tinker-cli-check" { nativeBuildInputs = [ tinker ]; } ''
@@ -39,9 +45,19 @@
             test "$(tinker version)" = "tinker ${tinker.version}"
             touch "$out"
           '';
+
+          sdk = pkgs.runCommand "tinker-sdk-check" { nativeBuildInputs = [ python ]; } ''
+            python - <<'EOF'
+            import tinker, tinker._native
+            from importlib.metadata import version
+            assert version("tinker") == "${tinker.version}", version("tinker")
+            assert tinker._native.__file__.endswith(".so"), tinker._native.__file__
+            EOF
+            touch "$out"
+          '';
         }
       );
 
-      formatter = forSystems (system: nixpkgs.legacyPackages.${system}.nixfmt);
+      formatter = eachSystem (pkgs: pkgs.nixfmt);
     };
 }

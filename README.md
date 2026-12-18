@@ -1,24 +1,60 @@
 # tinker-nix
 
-A standalone Nix flake for [Thinking Machines' Tinker CLI](https://thinkingmachines.ai/tinker).
-It builds the Python package and its Rust extension from the official PyPI
-source release using the pinned nixpkgs input. No `pip` or `uv` is needed.
+A Nix flake for [Tinker](https://thinkingmachines.ai/tinker) by Thinking Machines.
+It gives you the `tinker` command and the `tinker` Python library, built from
+the official release on PyPI. You don't need `pip` or `uv`.
+
+Works on x86_64 Linux, ARM Linux and Apple Silicon Macs.
+
+## Use the command
 
 ```sh
-cd ~/work/tinker-nix
-nix run . -- --help
-nix run . -- version
-nix profile install .#tinker
+nix run github:coinductiveai/tinker-nix -- --help
+nix profile install github:coinductiveai/tinker-nix
 ```
 
-Use `tinker auth login` to sign in before running commands that require
-a Tinker account, or set `TINKER_API_KEY` in your environment.
+Sign in with `tinker auth login`, or set `TINKER_API_KEY`.
 
-`nix flake check` checks that the CLI starts and reports the packaged version
-without credentials or API access. The package build also checks that the SDK
-and its native extension import successfully.
+## Use the Python library
 
-To update the package, change `version` and the PyPI source hash in
-`package.nix`, then set `cargoDeps.hash` to `lib.fakeHash` and run
-`nix build` to obtain the new Cargo vendor hash. Run `nix flake check`
-with the new hashes before committing.
+Add the overlay, then use `tinker` like any other Python package:
+
+```nix
+{
+  inputs.tinker-nix.url = "github:coinductiveai/tinker-nix";
+
+  outputs = { nixpkgs, tinker-nix, ... }:
+    let
+      pkgs = import nixpkgs {
+        system = "x86_64-linux";
+        overlays = [ tinker-nix.overlays.default ];
+      };
+    in
+    {
+      devShells.x86_64-linux.default = pkgs.mkShell {
+        packages = [ (pkgs.python3.withPackages (ps: [ ps.tinker ])) ];
+      };
+    };
+}
+```
+
+Tinker's extras are there too. For example, `ps.tinker.optional-dependencies.torch`
+adds PyTorch.
+
+## Updates
+
+A bot checks every Monday for a new Tinker release and a newer nixpkgs, and
+opens a pull request if there is one. CI builds and tests it on all three
+platforms before it gets merged.
+
+To update by hand:
+
+```sh
+nix flake update
+nix run --inputs-from . nixpkgs#nix-update -- --flake tinker
+nix flake check
+```
+
+## License
+
+The Nix code here is MIT. Tinker itself is Apache 2.0.
