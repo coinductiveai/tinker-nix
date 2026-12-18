@@ -44,8 +44,9 @@ adds PyTorch.
 ## Updates
 
 Every Monday a bot checks for a new Tinker release and a newer nixpkgs. If
-there is one, it builds and tests the update on all three platforms, and only
-lands it on `main` if they all pass.
+there is one, it builds and tests the update on all three platforms. If they
+all pass, it opens an issue with a link to the pull request. Merge that and
+you're done.
 
 To update by hand:
 

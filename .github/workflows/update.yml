@@ -1,8 +1,9 @@
 name: Update
 
-# Our GitHub enterprise doesn't let Actions open pull requests. So this pushes
-# the update to a branch, tests that branch on every platform, and only moves
-# main forward if all of them pass.
+# Our GitHub setup doesn't let Actions open pull requests, and main only takes
+# changes through a pull request. So this pushes the update to a branch, tests
+# it on every platform, and if it all passes, opens an issue with a link to make
+# the pull request in one click.
 
 on:
   schedule:
@@ -11,6 +12,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 concurrency:
   group: update
@@ -65,16 +67,24 @@ jobs:
       - uses: cachix/install-nix-action@v32
       - run: nix flake check -L
 
-  merge:
+  notify:
     needs: check
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: "Update ready: tinker and nixpkgs"
     steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      # Fast-forward only: if someone pushed to main in the meantime, this
-      # fails and next week's run starts again from the new main.
-      - run: |
-          git fetch origin "$BRANCH"
-          git push origin "origin/$BRANCH:refs/heads/main"
-          git push origin --delete "$BRANCH"
+      - name: Open or update the issue
+        run: |
+          number=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number')
+          if [ -z "$number" ]; then
+            url=$(gh issue create --title "$TITLE" --body "A tested update is ready. The newest comment has the pull request link.")
+            number=${url##*/}
+          fi
+          link="$GITHUB_SERVER_URL/$GH_REPO/compare/main...$BRANCH?expand=1&title=chore%3A+update+tinker+and+nixpkgs&body=Closes+%23$number"
+          body="A tested update is on \`$BRANCH\`. It passed on x86_64 Linux, ARM Linux and macOS.
+
+          [Open the pull request]($link) and squash-merge it. This issue closes when it merges."
+          gh issue comment "$number" --body "$body"
+          echo "$body" >> "$GITHUB_STEP_SUMMARY"
