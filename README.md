@@ -1,12 +1,9 @@
 # tinker-nix
 
-A Nix flake for [Tinker](https://thinkingmachines.ai/tinker) by Thinking Machines.
-It gives you the `tinker` command and the `tinker` Python library, built from
-the official release on PyPI. You don't need `pip` or `uv`.
+A Nix flake for the [Tinker](https://thinkingmachines.ai/tinker) CLI and Python SDK.
+Supports Linux (x86_64 and ARM64) and macOS (Apple Silicon).
 
-Works on x86_64 Linux, ARM Linux and Apple Silicon Macs.
-
-## Use the command
+## CLI
 
 ```sh
 nix run github:coinductiveai/tinker-nix -- --help
@@ -15,9 +12,9 @@ nix profile install github:coinductiveai/tinker-nix
 
 Sign in with `tinker auth login`, or set `TINKER_API_KEY`.
 
-## Use the Python library
+## Python SDK
 
-Add the overlay, then use `tinker` like any other Python package:
+Add the overlay to use `ps.tinker` in your dev shell:
 
 ```nix
 {
@@ -38,17 +35,12 @@ Add the overlay, then use `tinker` like any other Python package:
 }
 ```
 
-Tinker's extras are there too. For example, `ps.tinker.optional-dependencies.torch`
-adds PyTorch.
+For PyTorch, replace `[ ps.tinker ]` with
+`[ ps.tinker ] ++ ps.tinker.optional-dependencies.torch`.
 
 ## Updates
 
-Every Monday a bot checks for a new Tinker release and a newer nixpkgs. If
-there is one, it builds and tests the update on all three platforms. If they
-all pass, it opens an issue with a link to the pull request. Merge that and
-you're done.
-
-To update by hand:
+CI checks for Tinker and nixpkgs updates every Monday. To update manually:
 
 ```sh
 nix flake update
@@ -58,4 +50,4 @@ nix flake check
 
 ## License
 
-The Nix code here is MIT. Tinker itself is Apache 2.0.
+This flake is [MIT](LICENSE). Tinker is Apache 2.0.
